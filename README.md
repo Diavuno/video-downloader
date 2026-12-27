@@ -14,6 +14,8 @@ You do not need a GitHub account. Windows may warn you because the file came fro
 
 A simple Windows window around [yt-dlp](https://github.com/yt-dlp/yt-dlp). Paste a link, click Download. It is one file, with nothing to install.
 
+**Works with many sources, not just one site.** It can download from hundreds of websites, including video, audio, news, education and social media sites, as well as direct links to video files. See [Which sites work](#which-sites-work).
+
 ![The Video Downloader window](docs/screenshot.png)
 
 > **For lawful use only. Do not use this program to infringe copyright.** Only download content that you own, that you have permission to download, or that the law allows you to download. Use at your own risk. See [Copyright and disclaimer](#copyright-and-disclaimer).
