@@ -6,14 +6,15 @@ A simple Windows window around [yt-dlp](https://github.com/yt-dlp/yt-dlp). Paste
 
 ![The Video Downloader window](docs/screenshot.png)
 
-> **Only download what you have the right to download, and use this at your own risk.** See [Copyright and disclaimer](#copyright-and-disclaimer).
+> **For lawful use only. Do not use this program to infringe copyright.** Only download content that you own, that you have permission to download, or that the law allows you to download. Use at your own risk. See [Copyright and disclaimer](#copyright-and-disclaimer).
 
 ## Getting started
 
 1. Download `Video Downloader.bat` and put it anywhere, such as your Desktop.
 2. Double-click it.
-3. The first time, it downloads three portable helper programs (yt-dlp, ffmpeg and Deno). This can take a few minutes. See [The helper programs](#the-helper-programs).
-4. Copy a video link, click **Paste**, then click **Download**.
+3. The first time, it shows a short notice about lawful use. Click **I agree** to continue. Nothing is downloaded before you agree, and **Exit** closes the program.
+4. It then downloads three portable helper programs (yt-dlp, ffmpeg and Deno). This can take a few minutes. See [The helper programs](#the-helper-programs).
+5. Copy a video link, click **Paste**, then click **Download**.
 
 **You need:** 64-bit Windows 10 or 11, and an internet connection. It uses the Windows PowerShell 5.1 that comes with Windows.
 
@@ -29,6 +30,26 @@ A simple Windows window around [yt-dlp](https://github.com/yt-dlp/yt-dlp). Paste
 - **Stop and continue:** picks up where it left off
 - **Tags:** adds the title, date, source link and cover art to each file
 - **Dark and light mode**
+
+## Where your videos go
+
+- They are saved in the folder shown next to **Save to**, which is your Downloads folder until you change it.
+- Videos are saved as MP4 and audio as MP3. File names use the video's title and ID.
+- Playlists go in a folder named after the playlist, with the videos numbered in order.
+
+## Which sites work
+
+It can work with the sites yt-dlp supports; see [their list](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md). Being on that list does not mean a site allows downloading, so check its terms first. Sites change often, so some may stop working until yt-dlp is updated.
+
+**What it does not do:**
+
+- Remove copy protection (DRM)
+- Sign in to accounts, so private, members-only and age-restricted videos will not work
+- Download more than one link at the same time
+
+## Privacy
+
+This program has no accounts, ads or tracking of its own. It connects to GitHub for the helper programs and their updates, and to the sites whose links you give it. Its settings, logs and list of finished videos stay on your computer.
 
 ## The helper programs
 
@@ -71,13 +92,28 @@ They are downloaded once and then reused. If one goes missing, it is downloaded 
 
 ## Copyright and disclaimer
 
-**Copyrighted material.** Most videos and music online belong to someone. Only download content that you own, that you have permission to download, that is in the public domain, or that its license or the law where you live allows. Many websites also restrict downloading in their terms of service. Checking and following those rules is your responsibility.
+![The notice shown on first launch](docs/first-launch.png)
 
-This program does not remove copy protection (DRM). Please do not use it to pirate, resell or re-upload other people's work.
+**For lawful use only. Do not use this program to infringe copyright.** Most videos and music online are protected by copyright.
+
+**Generally fine to download:**
+
+- Videos you made or own
+- Videos whose owner has given you permission
+- Works in the public domain
+- Works under a license that allows it, such as many Creative Commons licenses
+
+**Do not use it to:**
+
+- Copy movies, shows, music or other work without the right to do so
+- Re-upload, share or sell other people's work without permission
+- Get around copy protection, paywalls or other access controls
+
+**You are responsible for how you use it.** That includes following copyright law where you live and the terms of service of each website. Many sites restrict downloading in their terms, even when copyright would not be a problem.
 
 **Use at your own risk.** This software is provided "as is", without warranty of any kind. To the extent the law allows, Diavuno LLC is not responsible for any damage, data loss, account action or legal claim that results from using it.
 
-This project is not affiliated with or endorsed by YouTube, yt-dlp, FFmpeg, Deno or any website it may work with.
+This project is not affiliated with or endorsed by YouTube, yt-dlp, FFmpeg, Deno or any website it may work with. Nothing here is legal advice.
 
 ## Credits
 
@@ -86,3 +122,9 @@ The real work is done by [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](ht
 ## License
 
 This program is released under the [MIT License](LICENSE). That covers this program only, not the helper programs it downloads or any video you download with it.
+
+## Versions
+
+- **2.1:** first-launch notice, and a lawful-use reminder at the bottom of the window
+- **2.0:** new look, list of links, previews, retry, subtitles, plain-English errors
+- **1.0:** first version

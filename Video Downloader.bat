@@ -1,6 +1,9 @@
 @echo off
 REM Generated using Diavuno IT AI services
-REM Video Downloader 2.0: a window around yt-dlp. Double-click to run.
+REM Video Downloader 2.1: a window around yt-dlp. Double-click to run.
+REM FOR LAWFUL USE ONLY. Do not use this program to infringe copyright.
+REM Only download content that you own or have permission to download.
+REM Provided as is, without warranty. Use at your own risk.
 REM "Save as defaults" stores your choices on the DEFAULTS line inside this file.
 REM Exit codes: 0 = closed normally, 10 = failed and already showed a message, anything else = could not start.
 REM The next line must stay ONE line so the file can safely rewrite itself while running.
@@ -9,7 +12,7 @@ set "SELF=%~f0" & powershell -NoProfile -STA -ExecutionPolicy Bypass -WindowStyl
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Defaults = '' #DEFAULTS
-$AppVersion = '2.0'
+$AppVersion = '2.1'
 #LOGIC
 # =====================================================================================
 #  PART 1 - LOGIC (no window code in here, so it can be tested by itself)
@@ -206,7 +209,7 @@ $Themes = @{
 }
 $WindowXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Video Downloader - Diavuno IT" Width="860" Height="780" MinWidth="780" MinHeight="600"
+        Title="Video Downloader - Diavuno IT" Width="860" Height="800" MinWidth="780" MinHeight="620"
         WindowStartupLocation="CenterScreen" WindowStyle="SingleBorderWindow" AllowDrop="True" UseLayoutRounding="True" SnapsToDevicePixels="True"
         FontFamily="Segoe UI, Open Sans" FontSize="13.5" Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}">
   <WindowChrome.WindowChrome>
@@ -368,7 +371,7 @@ $WindowXaml = @'
   <Grid x:Name="Root" Background="{DynamicResource Bg}">
     <Grid.RowDefinitions>
       <RowDefinition Height="46"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
-      <RowDefinition Height="*" MinHeight="90"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
+      <RowDefinition Height="*" MinHeight="90"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
     </Grid.RowDefinitions>
 
     <!-- Title bar -->
@@ -470,13 +473,36 @@ $WindowXaml = @'
     </Border>
 
     <!-- Actions -->
-    <DockPanel Grid.Row="7" Margin="20,12,20,18" LastChildFill="False">
+    <DockPanel Grid.Row="7" Margin="20,12,20,0" LastChildFill="False">
       <Button x:Name="Go" Content="Download" Style="{DynamicResource Primary}" MinWidth="170" Height="44"/>
       <Button x:Name="Stop" Content="Stop" Height="44" MinWidth="90" Margin="10,0,0,0" IsEnabled="False"/>
       <Button x:Name="ShowDetails" DockPanel.Dock="Right" Content="Show details" Style="{DynamicResource Quiet}" VerticalAlignment="Center"/>
       <Button x:Name="Update" DockPanel.Dock="Right" Content="Update yt-dlp" Style="{DynamicResource Quiet}" VerticalAlignment="Center" ToolTip="Get the newest yt-dlp. Try this first when a site stops working."/>
     </DockPanel>
+
+    <!-- Copyright notice: always visible -->
+    <TextBlock Grid.Row="8" Margin="20,10,20,14" FontSize="12.5" TextAlignment="Center" TextWrapping="Wrap" Foreground="{DynamicResource Muted}"><Run FontWeight="SemiBold" Foreground="{DynamicResource Warn}">For lawful use only. Do not use this program to infringe copyright.</Run> Use at your own risk.</TextBlock>
   </Grid>
+</Window>
+'@
+# First-launch notice. The program does nothing, not even setup, until it is agreed to.
+$TermsXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Before you start" Width="520" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        UseLayoutRounding="True" FontFamily="Segoe UI, Open Sans" FontSize="14" Background="{DynamicResource Card}" Foreground="{DynamicResource Text}">
+  <Border BorderBrush="{DynamicResource Accent}" BorderThickness="1" Padding="28,24">
+    <StackPanel>
+      <TextBlock Text="Before you start" FontSize="21" FontWeight="SemiBold"/>
+      <TextBlock Text="For lawful use only. Do not use this program to infringe copyright." FontWeight="SemiBold" Foreground="{DynamicResource Warn}" TextWrapping="Wrap" Margin="0,14,0,0"/>
+      <TextBlock TextWrapping="Wrap" Margin="0,12,0,0" Text="Only download content that you own, that you have permission to download, or that the law allows you to download."/>
+      <TextBlock TextWrapping="Wrap" Margin="0,10,0,0" Text="You are responsible for following copyright law and the terms of each website you use."/>
+      <TextBlock TextWrapping="Wrap" Margin="0,10,0,0" Text="This program is provided as is, without warranty of any kind. You use it at your own risk."/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+        <Button x:Name="Decline" Content="Exit" IsCancel="True" MinWidth="90" Height="42" Margin="0,0,10,0"/>
+        <Button x:Name="Agree" Content="I agree" Style="{DynamicResource Primary}" Height="42" MinWidth="130"/>
+      </StackPanel>
+    </StackPanel>
+  </Border>
 </Window>
 '@
 # One line of the list. A new copy is made for each link.
@@ -540,6 +566,8 @@ try {
     $ErrLog = Join-Path $Tools 'errors.log'      # yt-dlp's errors for the current link
     $AppLog = Join-Path $Tools 'app.log'         # history of what this program did
     $UpdateStamp = Join-Path $Tools 'last-update.txt'
+    $TermsFile = Join-Path $Tools 'terms-accepted.txt'     # remembers that this Windows user agreed to the notice
+    $TermsVersion = '1'                                    # raise this if the notice changes, and everyone is asked again
     Get-ChildItem -LiteralPath $Thumbs -File | Remove-Item -Force -ErrorAction SilentlyContinue
     if ((Test-Path $AppLog) -and (Get-Item $AppLog).Length -gt 1MB) { Move-Item -Force $AppLog "$AppLog.old" }
     function Write-Log([string]$text) {
@@ -564,7 +592,7 @@ try {
     foreach ($m in [regex]::Matches($WindowXaml, 'x:Name="(\w+)"')) {
         $c = $win.FindName($m.Groups[1].Value); if ($c) { $ui[$m.Groups[1].Value] = $c }
     }
-    $win.Height = [Math]::Min(780, [Windows.SystemParameters]::WorkArea.Height - 16)
+    $win.Height = [Math]::Min(800, [Windows.SystemParameters]::WorkArea.Height - 16)
 
     function Show-Problem([string]$text) {
         Write-Log "PROBLEM: $text"
@@ -1088,6 +1116,18 @@ try {
         } else { $t = [string]$e.Data.GetData('UnicodeText') }
         if (-not (Add-Text $t)) { Show-Problem 'There was no web link in what you dropped.' } } })
 
+    # ---- First-launch notice: returns $true once this Windows user has agreed ----
+    function Confirm-Terms {
+        if ((Read-Text $TermsFile).StartsWith("$TermsVersion ")) { return $true }
+        $dlg = [Windows.Markup.XamlReader]::Parse($TermsXaml)
+        $dlg.Resources.MergedDictionaries.Add($win.Resources); $dlg.Owner = $win      # same colors and buttons as the main window
+        $dlg.FindName('Agree').Add_Click({ param($s, $e) [Windows.Window]::GetWindow($s).DialogResult = $true })
+        if ($dlg.ShowDialog() -ne $true) { Write-Log 'Notice declined, closing'; return $false }
+        [IO.File]::WriteAllText($TermsFile, "$TermsVersion accepted $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')")
+        Write-Log "Notice accepted (version $TermsVersion)"
+        return $true
+    }
+
     # ---- Start and finish ----
     $s = Get-Settings $Defaults
     foreach ($q in $QualityChoices) { [void]$ui.Quality.Items.Add($q) }
@@ -1098,6 +1138,7 @@ try {
 
     $win.Add_ContentRendered({ Invoke-Safe {
         Write-Log "Opened, version $AppVersion"
+        if (-not (Confirm-Terms)) { $win.Close(); return }
         $script:toolsReady = Test-Tools
         if (-not $script:toolsReady) { Start-Setup }
         else {
