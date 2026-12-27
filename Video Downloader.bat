@@ -1,6 +1,6 @@
 @echo off
 REM Generated using Diavuno IT AI services
-REM Video Downloader 2.2: a window around yt-dlp. Double-click to run.
+REM Video Downloader 2.3: a window around yt-dlp. Double-click to run.
 REM FOR LAWFUL USE ONLY. Do not use this program to infringe copyright.
 REM Only download content that you own or have permission to download.
 REM Provided as is, without warranty. Use at your own risk.
@@ -12,14 +12,13 @@ set "SELF=%~f0" & powershell -NoProfile -STA -ExecutionPolicy Bypass -WindowStyl
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Defaults = '' #DEFAULTS
-$AppVersion = '2.2'
+$AppVersion = '2.3'
 #LOGIC
 # =====================================================================================
 #  PART 1 - LOGIC (no window code in here, so it can be tested by itself)
 # =====================================================================================
-# How many links may download at the same time. 1 = one after another, and the choice stays hidden.
-# Planned for version 2.3: set this to 5 to switch the feature on.
-$MaxAtOnce = 1
+# The most links that may download at the same time. Setting this to 1 hides the choice and turns the feature off.
+$MaxAtOnce = 5
 $QualityChoices = @('Best available', '2160p (4K)', '1440p', '1080p', '720p', '480p', '360p')
 
 # ---- Settings (stored as base64 text so any folder name is safe) ----
@@ -313,7 +312,7 @@ $Themes = @{
 }
 $WindowXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Video Downloader - Diavuno IT" Width="860" Height="804" MinWidth="780" MinHeight="624"
+        Title="Video Downloader - Diavuno IT" Width="860" Height="840" MinWidth="780" MinHeight="660"
         WindowStartupLocation="CenterScreen" WindowStyle="SingleBorderWindow" AllowDrop="True" UseLayoutRounding="True" SnapsToDevicePixels="True"
         FontFamily="Segoe UI, Open Sans" FontSize="13.5" Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}">
   <WindowChrome.WindowChrome>
@@ -731,7 +730,7 @@ try {
     foreach ($m in [regex]::Matches($WindowXaml, 'x:Name="(\w+)"')) {
         $c = $win.FindName($m.Groups[1].Value); if ($c) { $ui[$m.Groups[1].Value] = $c }
     }
-    $win.Height = [Math]::Min(804, [Windows.SystemParameters]::WorkArea.Height - 16)
+    $win.Height = [Math]::Min(840, [Windows.SystemParameters]::WorkArea.Height - 16)
 
     function Show-Problem([string]$text) {
         Write-Log "PROBLEM: $text"
@@ -1077,10 +1076,6 @@ try {
             if (-not $script:items.Count) { return }
         }
         $c = Get-Choices
-        # Nothing new in the list: Download carries on with whatever was stopped
-        if (-not @($script:items | Where-Object { $_.State -eq 'Waiting' }).Count) {
-            foreach ($i in @($script:items | Where-Object { $_.State -eq 'Stopped' })) { Reset-Item $i $i.Force }
-        }
         if (-not @($script:items | Where-Object { $_.State -eq 'Waiting' }).Count) { Show-Problem 'There is nothing waiting to download. Copy a video link, then click Paste.'; return }
         if (-not $c.Folder) { Show-Problem 'Choose a folder to save to.'; return }
         if (-not (Test-Path -LiteralPath $c.Folder -PathType Container)) {
@@ -1299,7 +1294,11 @@ try {
     $ui.AddLink.Add_Click({ Invoke-Safe { [void](Add-Typed) } })
     $ui.Url.Add_KeyDown({ param($s, $e) if ($e.Key -eq 'Return') { $e.Handled = $true; Invoke-Safe { [void](Add-Typed) } } })
     $ui.Url.Add_TextChanged({ Set-Shown $ui.Hint ($ui.Url.Text -eq '') })
-    $ui.Go.Add_Click({ Invoke-Safe { if (Add-Typed) { Start-Queue } } })
+    $ui.Go.Add_Click({ Invoke-Safe {
+        if (-not (Add-Typed)) { return }
+        # Download also carries on with everything that was stopped
+        foreach ($i in @($script:items | Where-Object { $_.State -eq 'Stopped' })) { Reset-Item $i $i.Force }
+        Start-Queue } })
     $ui.Stop.Add_Click({ Invoke-Safe { Stop-Queue 'Stop button'; Set-Status 'Stopped. Click Download to continue.' 'Warn' } })
     $ui.Browse.Add_Click({ Invoke-Safe {
         $d = New-Object Windows.Forms.FolderBrowserDialog; $d.SelectedPath = $ui.Folder.Text

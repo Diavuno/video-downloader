@@ -34,7 +34,7 @@ Video Downloader is a simple video downloading tool, built on [yt-dlp](https://g
 
 ## What it does
 
-- **List of links:** add as many as you like; they download one after another
+- **List of links:** add as many as you like, and download up to 5 at the same time
 - **Previews:** title, picture and length before you download
 - **Hard quality limit:** choose 360p up to 4K, and nothing above your choice is ever downloaded
 - **Audio only:** saves an MP3 instead of a video
@@ -79,6 +79,10 @@ https://example.com/video-three | Finished video | C:\Users\Me\Videos\Finished v
 
 Your current list is also saved by itself every few seconds. If the program or the computer stops, you can continue the next time you open it.
 
+## Downloading several at the same time
+
+Set **Links to download at the same time** from 1 to 5. It starts at 1. A higher number is not always faster, because your internet connection is shared between them, and some sites slow down or block people who download a lot at once. If downloads start failing, go back to 1.
+
 ## Which sites work
 
 It can work with the sites yt-dlp supports; see [their list](https://github.com/yt-dlp/yt-dlp/blob/master/supportedsites.md). Being on that list does not mean a site allows downloading, so check its terms first. Sites change often, so some may stop working until yt-dlp is updated.
@@ -87,7 +91,7 @@ It can work with the sites yt-dlp supports; see [their list](https://github.com/
 
 - Remove copy protection (DRM)
 - Sign in to accounts, so private, members-only and age-restricted videos will not work
-- Download more than one link at the same time
+- Download several videos of one playlist at the same time. Videos inside a playlist download in order, but several links can run together
 
 ## Privacy
 
@@ -167,6 +171,7 @@ This program is released under the [MIT License](LICENSE). That covers this prog
 
 ## Versions
 
+- **2.3:** download up to 5 links at the same time, with the speed and time left for each; **Download** now always continues stopped links
 - **2.2:** save and load jobs, continue the last job, live count, and a light, dark or system theme choice
 - **2.1:** first-launch notice, and a lawful-use reminder at the bottom of the window
 - **2.0:** new look, list of links, previews, retry, subtitles, plain-English errors
