@@ -1,5 +1,15 @@
 # Video Downloader
 
+## How to download
+
+1. **[Click here to download the ZIP file](https://github.com/Diavuno/video-downloader/archive/refs/heads/main.zip)**
+2. Open your Downloads folder, right-click the ZIP file and choose **Extract All**
+3. Open the extracted folder and double-click **Video Downloader**
+
+You do not need a GitHub account. Windows may warn you because the file came from the internet and is not digitally signed. If you trust it, click **More info**, then **Run anyway**, or just **Run**. The program is a plain text file, so anyone can read what it does before running it.
+
+## About
+
 *Generated using Diavuno IT AI services.*
 
 A simple Windows window around [yt-dlp](https://github.com/yt-dlp/yt-dlp). Paste a link, click Download. It is one file, with nothing to install.
@@ -10,7 +20,7 @@ A simple Windows window around [yt-dlp](https://github.com/yt-dlp/yt-dlp). Paste
 
 ## Getting started
 
-1. Download `Video Downloader.bat` and put it anywhere, such as your Desktop.
+1. [Download it](#how-to-download) and put `Video Downloader.bat` anywhere, such as your Desktop.
 2. Double-click it.
 3. The first time, it shows a short notice about lawful use. Click **I agree** to continue. Nothing is downloaded before you agree, and **Exit** closes the program.
 4. It then downloads three portable helper programs (yt-dlp, ffmpeg and Deno). This can take a few minutes. See [The helper programs](#the-helper-programs).
