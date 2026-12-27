@@ -43,13 +43,41 @@ Video Downloader is a simple video downloading tool, built on [yt-dlp](https://g
 - **Skip videos I already downloaded:** remembers finished videos
 - **Stop and continue:** picks up where it left off
 - **Tags:** adds the title, date, source link and cover art to each file
-- **Dark and light mode**
+- **Live count:** shows how many links are downloading, waiting, done and failed
+- **Save and load jobs:** keep a list and its choices in a text file you can edit in Notepad
+- **Continue where you left off:** if you close with unfinished links, it offers to continue or start fresh next time
+- **Light, dark or system theme**
 
 ## Where your videos go
 
 - They are saved in the folder shown next to **Save to**, which is your Downloads folder until you change it.
 - Videos are saved as MP4 and audio as MP3. File names use the video's title and ID.
 - Playlists go in a folder named after the playlist, with the videos numbered in order.
+
+## Saving and editing jobs
+
+Click **Save job** to keep your list and its choices, and **Load job** to open it again. You can also drag a job file onto the window. A job is a plain text file, so you can edit it in Notepad:
+
+```
+[Settings]
+Save to = C:\Users\Me\Videos
+Quality = 1080p
+Audio only = no
+
+[Waiting]
+https://example.com/video-one
+https://example.com/video-two | Titles after the line are optional
+
+[Done]
+https://example.com/video-three | Finished video | C:\Users\Me\Videos\Finished video.mp4
+```
+
+- Put one link on each line. Settings you leave out stay as they are in the window.
+- If something in the file is not understood, the program tells you which line.
+- Any text file with links in it works, even without the headings.
+- Job files contain your folder names, so check them before sharing.
+
+Your current list is also saved by itself every few seconds. If the program or the computer stops, you can continue the next time you open it.
 
 ## Which sites work
 
@@ -63,7 +91,7 @@ It can work with the sites yt-dlp supports; see [their list](https://github.com/
 
 ## Privacy
 
-This program has no accounts, ads or tracking of its own. It connects to GitHub for the helper programs and their updates, and to the sites whose links you give it. Its settings, logs and list of finished videos stay on your computer.
+This program has no accounts, ads or tracking of its own. It connects to GitHub for the helper programs and their updates, and to the sites whose links you give it. Its settings, logs and lists of videos stay on your computer.
 
 ## The helper programs
 
@@ -139,6 +167,7 @@ This program is released under the [MIT License](LICENSE). That covers this prog
 
 ## Versions
 
+- **2.2:** save and load jobs, continue the last job, live count, and a light, dark or system theme choice
 - **2.1:** first-launch notice, and a lawful-use reminder at the bottom of the window
 - **2.0:** new look, list of links, previews, retry, subtitles, plain-English errors
 - **1.0:** first version

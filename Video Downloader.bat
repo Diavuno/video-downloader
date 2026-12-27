@@ -1,6 +1,6 @@
 @echo off
 REM Generated using Diavuno IT AI services
-REM Video Downloader 2.1: a window around yt-dlp. Double-click to run.
+REM Video Downloader 2.2: a window around yt-dlp. Double-click to run.
 REM FOR LAWFUL USE ONLY. Do not use this program to infringe copyright.
 REM Only download content that you own or have permission to download.
 REM Provided as is, without warranty. Use at your own risk.
@@ -12,28 +12,36 @@ set "SELF=%~f0" & powershell -NoProfile -STA -ExecutionPolicy Bypass -WindowStyl
 $ErrorActionPreference = 'Stop'
 $ProgressPreference = 'SilentlyContinue'
 $Defaults = '' #DEFAULTS
-$AppVersion = '2.1'
+$AppVersion = '2.2'
 #LOGIC
 # =====================================================================================
 #  PART 1 - LOGIC (no window code in here, so it can be tested by itself)
 # =====================================================================================
+# How many links may download at the same time. 1 = one after another, and the choice stays hidden.
+# Planned for version 2.3: set this to 5 to switch the feature on.
+$MaxAtOnce = 1
 $QualityChoices = @('Best available', '2160p (4K)', '1440p', '1080p', '720p', '480p', '360p')
 
 # ---- Settings (stored as base64 text so any folder name is safe) ----
 function Get-Settings([string]$blob) {
     $s = @{ Folder = (Join-Path $HOME 'Downloads'); Quality = 'Best available'; AudioOnly = $false; Playlist = $false
-            BarLimit = 5; Subtitles = $false; SkipDuplicates = $false; Theme = 'Auto' }
+            BarLimit = 5; AtOnce = 1; Subtitles = $false; SkipDuplicates = $false; Theme = 'Auto' }
     if ($blob) {
         try {
             $j = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($blob)) | ConvertFrom-Json
             foreach ($k in @($s.Keys)) { if ($null -ne $j.$k) { $s[$k] = $j.$k } }
         } catch { }   # damaged line: fall back to the built-in defaults
     }
-    # Never trust a stored value blindly: anything out of range goes back to a safe choice
+    return Repair-Settings $s
+}
+# Never trust a stored value blindly: anything out of range goes back to a safe choice
+function Repair-Settings([hashtable]$s) {
     if ($QualityChoices -notcontains $s.Quality) { $s.Quality = 'Best available' }
     if (@('Auto', 'Dark', 'Light') -notcontains $s.Theme) { $s.Theme = 'Auto' }
     $n = 0; if (-not [int]::TryParse("$($s.BarLimit)", [ref]$n)) { $n = 5 }
     $s.BarLimit = [Math]::Max(0, [Math]::Min(50, $n))
+    $n = 0; if (-not [int]::TryParse("$($s.AtOnce)", [ref]$n)) { $n = 1 }
+    $s.AtOnce = [Math]::Max(1, [Math]::Min($MaxAtOnce, $n))
     foreach ($k in 'AudioOnly', 'Playlist', 'Subtitles', 'SkipDuplicates') { $s[$k] = [bool]$s[$k] }
     return $s
 }
@@ -46,6 +54,102 @@ function Save-Settings([string]$path, [hashtable]$s) {
     if ($new -ceq $text) { return }   # nothing changed, so do not touch the file
     [IO.File]::WriteAllText($path, $new, (New-Object Text.UTF8Encoding($false)))
     if ([IO.File]::ReadAllText($path) -cne $new) { throw 'The file did not save correctly. Keep a copy of the original.' }
+}
+
+# ---- Saved jobs: a plain text file with the choices and the links, made to be read and edited in Notepad ----
+$JobSettings = [ordered]@{ 'Save to' = 'Folder'; 'Quality' = 'Quality'; 'Audio only' = 'AudioOnly'; 'Whole playlist' = 'Playlist'
+    'English subtitles' = 'Subtitles'; 'Skip already downloaded' = 'SkipDuplicates' }
+if ($MaxAtOnce -gt 1) { $JobSettings['Links at the same time'] = 'AtOnce' }
+function ConvertTo-Job([hashtable]$choices, $items) {
+    $t = @('# Video Downloader job', '#', '# You can edit this file in Notepad, then click Load job.',
+        '#   - One link per line. To add a video, paste its link on a new line under [Waiting].',
+        '#   - Anything after the | sign is only for reading. You do not need to type it.',
+        '#   - To download something again, move its line from [Done] to [Waiting]. If the old file is',
+        '#     still in the folder, the program then offers a Download again button.',
+        '#   - Lines that start with # are notes and are ignored.', '', '[Settings]')
+    foreach ($k in $JobSettings.Keys) {
+        $v = $choices[$JobSettings[$k]]; if ($v -is [bool]) { if ($v) { $v = 'yes' } else { $v = 'no' } }
+        $t += "$k = $v"
+    }
+    foreach ($part in 'Waiting', 'Done') {
+        $t += '', "[$part]"
+        foreach ($i in $items) {
+            $done = $i.State -eq 'Done' -or $i.State -eq 'Existing'       # anything unfinished starts again as Waiting
+            if ($done -ne ($part -eq 'Done')) { continue }
+            $line = $i.Url
+            if ($i.Title) { $line += ' | ' + ($i.Title -replace '[|\r\n]', '-') }
+            if ($done) {
+                if (-not $i.Title) { $line += ' | ' }
+                $where = $i.File; if ($i.IsList -or -not $where) { $where = $i.Folder }
+                $line += " | $where"
+            }
+            $t += $line
+        }
+    }
+    return ($t -join "`r`n") + "`r`n"
+}
+# Reads a job, or any text file with links in it. People edit these files, and one could come from
+# someone else, so everything is checked. Problems are listed instead of being ignored.
+function ConvertFrom-Job([string]$text, [hashtable]$choices) {
+    $s = $choices.Clone(); $items = New-Object Collections.ArrayList; $notes = @(); $part = 'Waiting'; $n = 0
+    foreach ($line in ($text -split "`r?`n")) {
+        $n++; $line = $line.Trim(); if (-not $line -or $line.StartsWith('#')) { continue }
+        if ($line -match '^\[\s*(\w+)\s*\]$') {
+            $part = $Matches[1]
+            if (@('Settings', 'Waiting', 'Done') -notcontains $part) { $notes += "Line ${n}: [$part] is not a known section, so its links count as waiting."; $part = 'Waiting' }
+            continue
+        }
+        if ($line -match '^https?://') {
+            $f = @($line -split '\s*\|\s*'); $url = $f[0].Trim()
+            if ($url -notmatch '^https?://[^\s"<>]+$') { $notes += "Line ${n}: the link is not valid, so it was left out."; continue }
+            $x = @{ Url = $url; Title = ''; State = 'Waiting'; Folder = ''; File = ''; IsList = $false }
+            if ($f.Count -gt 1) { $x.Title = $f[1].Trim() }
+            if ($part -eq 'Done') {
+                $x.State = 'Done'; $where = ''; if ($f.Count -gt 2) { $where = $f[2].Trim() }
+                # Play may only ever open a video or a sound file, never a program
+                if ($where -match '\.(mp4|mp3)$') { $x.File = $where; $x.Folder = $where -replace '[\\/][^\\/]*$', '' } else { $x.Folder = $where; $x.IsList = $true }
+            }
+            [void]$items.Add($x); continue
+        }
+        if ($part -eq 'Settings' -and $line -match '^([^=]+?)\s*=\s*(.*)$') {
+            $k = $Matches[1]; $v = $Matches[2].Trim(); $key = $null
+            foreach ($q in $JobSettings.Keys) { if ($q -eq $k) { $key = $JobSettings[$q] } }
+            if (-not $key) { $notes += "Line ${n}: '$k' is not a known setting."; continue }
+            if ($s[$key] -is [bool]) {
+                if ($v -match '^(yes|y|true|on|1)$') { $s[$key] = $true } elseif ($v -match '^(no|n|false|off|0)$') { $s[$key] = $false }
+                else { $notes += "Line ${n}: '$k' should be yes or no." }
+            } elseif ($key -eq 'Quality') {
+                $hit = @($QualityChoices | Where-Object { $v -and ($_ -eq $v -or ($_ -split '[ p]')[0] -eq ($v -replace '\s*p$', '') -or ($_ -match '4K' -and $v -eq '4K') -or ($_ -eq 'Best available' -and $v -eq 'Best')) })
+                if ($hit.Count) { $s.Quality = $hit[0] } else { $notes += "Line ${n}: quality '$v' is not one of: $($QualityChoices -join ', ')." }
+            } elseif ($key -eq 'AtOnce') {
+                if ($v -match '^\d$' -and [int]$v -ge 1 -and [int]$v -le $MaxAtOnce) { $s.AtOnce = [int]$v } else { $notes += "Line ${n}: '$k' should be a number from 1 to $MaxAtOnce." }
+            } else { $s[$key] = $v }
+            continue
+        }
+        $notes += "Line ${n} was not understood: $line"
+    }
+    return @{ Settings = (Repair-Settings $s); Items = $items; Notes = $notes }
+}
+
+# ---- Counts for the line above the list, such as "2 downloading, 5 waiting, 1 done" ----
+function Get-CountText($states) {
+    $parts = @()
+    foreach ($g in @(@('Downloading', 'downloading'), @('Waiting', 'waiting'), @('Done', 'done'), @('Existing', 'already had'), @('Stopped', 'stopped'), @('Failed', 'failed'))) {
+        $n = @($states | Where-Object { $_ -eq $g[0] }).Count; if ($n) { $parts += "$n $($g[1])" }
+    }
+    return $parts -join ', '
+}
+# ---- Adds up speeds such as "485.90KiB/s" when several downloads run together ----
+function Get-SpeedBytes([string]$text) {
+    if ($text -notmatch '^\s*([\d.]+)\s*([KMGT]?)i?B/s') { return 0.0 }
+    return [double]::Parse($Matches[1], [Globalization.CultureInfo]::InvariantCulture) * [Math]::Pow(1024, ' KMGT'.IndexOf("$($Matches[2]) "[0]))
+}
+function Format-Speed([double]$bytes) {
+    foreach ($u in 'GiB', 'MiB', 'KiB') {
+        $size = [Math]::Pow(1024, @{ KiB = 1; MiB = 2; GiB = 3 }[$u])
+        if ($bytes -ge $size) { return ($bytes / $size).ToString('0.00', [Globalization.CultureInfo]::InvariantCulture) + "$u/s" }
+    }
+    return "$([int]$bytes)B/s"
 }
 
 # ---- Finds every web link in pasted or dropped text, in order, without repeats ----
@@ -209,7 +313,7 @@ $Themes = @{
 }
 $WindowXaml = @'
 <Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        Title="Video Downloader - Diavuno IT" Width="860" Height="800" MinWidth="780" MinHeight="620"
+        Title="Video Downloader - Diavuno IT" Width="860" Height="804" MinWidth="780" MinHeight="624"
         WindowStartupLocation="CenterScreen" WindowStyle="SingleBorderWindow" AllowDrop="True" UseLayoutRounding="True" SnapsToDevicePixels="True"
         FontFamily="Segoe UI, Open Sans" FontSize="13.5" Background="{DynamicResource Bg}" Foreground="{DynamicResource Text}">
   <WindowChrome.WindowChrome>
@@ -377,7 +481,7 @@ $WindowXaml = @'
     <!-- Title bar -->
     <DockPanel Margin="18,0,8,0">
       <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
-        <Button x:Name="Theme" Style="{DynamicResource Chrome}" Width="Auto" Padding="12,0" Margin="0,0,8,0" ToolTip="Switch between dark and light"/>
+        <ComboBox x:Name="Theme" Width="136" Height="30" Margin="0,0,10,0" WindowChrome.IsHitTestVisibleInChrome="True" ToolTip="System follows your Windows setting. Click Save as defaults to keep your choice."/>
         <Button x:Name="Min" Style="{DynamicResource Chrome}" ToolTip="Minimize"><Path Data="M 0,5 H 10" Stroke="{DynamicResource Text}" StrokeThickness="1.2"/></Button>
         <Button x:Name="Max" Style="{DynamicResource Chrome}" ToolTip="Maximize or restore"><Path Data="M 0.5,0.5 H 9.5 V 9.5 H 0.5 Z" Stroke="{DynamicResource Text}" StrokeThickness="1.2"/></Button>
         <Button x:Name="Close" Style="{DynamicResource Chrome}" ToolTip="Close"><Path Data="M 0,0 L 10,10 M 10,0 L 0,10" Stroke="{DynamicResource Text}" StrokeThickness="1.2"/></Button>
@@ -418,22 +522,36 @@ $WindowXaml = @'
           <CheckBox x:Name="Subs" Content="English subtitles" Margin="0,0,24,0" ToolTip="Adds English subtitles inside the video file when the site has them"/>
           <CheckBox x:Name="Skip" Content="Skip videos I already downloaded" ToolTip="Remembers finished videos, even if you moved or deleted the file"/>
         </WrapPanel>
-        <DockPanel Margin="0,12,0,0" LastChildFill="False">
-          <TextBlock Text="Playlists: separate bar per video, up to" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
-          <Button x:Name="Less" Content="-" Width="28" Height="28" Padding="0" Margin="10,0,0,0"/>
-          <TextBox x:Name="Limit" Width="42" Height="28" Padding="4,2" Margin="4,0" HorizontalContentAlignment="Center" MaxLength="2"/>
-          <Button x:Name="More" Content="+" Width="28" Height="28" Padding="0"/>
-          <TextBlock Text="videos (0 = never)" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" Margin="10,0,0,0"/>
-          <Button x:Name="Save" DockPanel.Dock="Right" Content="Save as defaults" Height="30" Padding="12,0" ToolTip="Start with these choices next time"/>
-        </DockPanel>
+        <Grid Margin="0,8,0,0">
+          <Grid.ColumnDefinitions><ColumnDefinition Width="Auto"/><ColumnDefinition Width="Auto"/><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
+          <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+          <TextBlock x:Name="AtOnceLabel" Text="Links to download at the same time" VerticalAlignment="Center" Foreground="{DynamicResource Muted}"/>
+          <StackPanel x:Name="AtOnceBox" Grid.Column="1" Orientation="Horizontal" Margin="12,0,10,0">
+            <Button x:Name="Fewer" Content="-" Width="28" Height="28" Padding="0"/>
+            <TextBox x:Name="AtOnce" Width="42" Height="28" Padding="4,2" Margin="4,0" HorizontalContentAlignment="Center" MaxLength="1"/>
+            <Button x:Name="Extra" Content="+" Width="28" Height="28" Padding="0"/>
+          </StackPanel>
+          <TextBlock x:Name="AtOnceHint" Grid.Column="2" Text="(1 to 5)" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" ToolTip="More is not always faster, and some sites slow down or block people who download a lot at once"/>
+          <TextBlock Grid.Row="1" Text="Playlists: separate bar per video, up to" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,6,0,0"/>
+          <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal" Margin="12,6,10,0">
+            <Button x:Name="Less" Content="-" Width="28" Height="28" Padding="0"/>
+            <TextBox x:Name="Limit" Width="42" Height="28" Padding="4,2" Margin="4,0" HorizontalContentAlignment="Center" MaxLength="2"/>
+            <Button x:Name="More" Content="+" Width="28" Height="28" Padding="0"/>
+          </StackPanel>
+          <TextBlock Grid.Row="1" Grid.Column="2" Text="videos (0 = never)" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" Margin="0,6,0,0"/>
+          <Button x:Name="Save" Grid.Row="1" Grid.Column="3" Content="Save as defaults" Height="30" Padding="12,0" VerticalAlignment="Bottom" ToolTip="Start with these choices next time"/>
+        </Grid>
       </StackPanel>
     </Border>
 
     <!-- List header -->
-    <DockPanel Grid.Row="3" Margin="20,12,20,6" MinHeight="30" LastChildFill="False">
-      <TextBlock x:Name="ListTitle" Text="Your list" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+    <DockPanel Grid.Row="3" Margin="20,12,20,6" MinHeight="30">
+      <Button x:Name="LoadJob" DockPanel.Dock="Right" Content="Load job" Style="{DynamicResource Quiet}" ToolTip="Open a saved list and its choices"/>
+      <Button x:Name="SaveJob" DockPanel.Dock="Right" Content="Save job" Style="{DynamicResource Quiet}" ToolTip="Save this list and its choices to a file, to finish or repeat later"/>
       <Button x:Name="Clear" DockPanel.Dock="Right" Content="Clear finished" Style="{DynamicResource Quiet}"/>
       <Button x:Name="RetryAll" DockPanel.Dock="Right" Content="Retry failed" Style="{DynamicResource Quiet}"/>
+      <TextBlock x:Name="ListTitle" Text="Your list" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+      <TextBlock x:Name="Counts" Margin="10,1,10,0" VerticalAlignment="Center" Foreground="{DynamicResource Muted}" TextTrimming="CharacterEllipsis"/>
     </DockPanel>
 
     <!-- The list -->
@@ -463,7 +581,7 @@ $WindowXaml = @'
           <TextBlock x:Name="Speed" DockPanel.Dock="Right" Foreground="{DynamicResource Muted}" Margin="12,0,0,0"/>
           <TextBlock x:Name="Status" Text="Ready." TextTrimming="CharacterEllipsis"/>
         </DockPanel>
-        <TextBlock Grid.Row="1" Text="Current file" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
+        <TextBlock x:Name="FileLabel" Grid.Row="1" Text="Current file" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
         <ProgressBar x:Name="FileBar" Grid.Row="1" Grid.Column="1"/>
         <TextBlock x:Name="FilePct" Grid.Row="1" Grid.Column="2" Text="0%" TextAlignment="Right" VerticalAlignment="Center"/>
         <TextBlock Grid.Row="2" Text="Total" Foreground="{DynamicResource Muted}" VerticalAlignment="Center"/>
@@ -500,6 +618,24 @@ $TermsXaml = @'
       <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
         <Button x:Name="Decline" Content="Exit" IsCancel="True" MinWidth="90" Height="42" Margin="0,0,10,0"/>
         <Button x:Name="Agree" Content="I agree" Style="{DynamicResource Primary}" Height="42" MinWidth="130"/>
+      </StackPanel>
+    </StackPanel>
+  </Border>
+</Window>
+'@
+# Shown at launch when the last list was not finished
+$ResumeXaml = @'
+<Window xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="Continue your last job?" Width="460" SizeToContent="Height" WindowStyle="None" ResizeMode="NoResize" ShowInTaskbar="False" WindowStartupLocation="CenterOwner"
+        UseLayoutRounding="True" FontFamily="Segoe UI, Open Sans" FontSize="14" Background="{DynamicResource Card}" Foreground="{DynamicResource Text}">
+  <Border BorderBrush="{DynamicResource Accent}" BorderThickness="1" Padding="28,24">
+    <StackPanel>
+      <TextBlock Text="Continue your last job?" FontSize="21" FontWeight="SemiBold"/>
+      <TextBlock x:Name="Info" TextWrapping="Wrap" Margin="0,12,0,0"/>
+      <TextBlock Text="Starting fresh gives you an empty list. Files you already downloaded are kept." TextWrapping="Wrap" Foreground="{DynamicResource Muted}" Margin="0,8,0,0"/>
+      <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,22,0,0">
+        <Button x:Name="Fresh" Content="Start fresh" MinWidth="110" Height="42" Margin="0,0,10,0"/>
+        <Button x:Name="Continue" Content="Continue" Style="{DynamicResource Primary}" Height="42" MinWidth="130" IsDefault="True"/>
       </StackPanel>
     </StackPanel>
   </Border>
@@ -559,16 +695,17 @@ try {
     # ---- Working files ----
     $Tools = Join-Path $env:LOCALAPPDATA 'DiavunoDL'
     $Thumbs = Join-Path $Tools 'thumbs'
-    New-Item -ItemType Directory -Force -Path $Tools, $Thumbs | Out-Null
+    New-Item -ItemType Directory -Force -Path $Tools, $Thumbs, (Join-Path $Tools 'logs') | Out-Null
     $env:PATH = "$Tools;$env:PATH"
     $Yt = Join-Path $Tools 'yt-dlp.exe'
-    $OutLog = Join-Path $Tools 'output.log'      # yt-dlp's output for the current link
-    $ErrLog = Join-Path $Tools 'errors.log'      # yt-dlp's errors for the current link
+    $Logs = Join-Path $Tools 'logs'              # yt-dlp's output and errors, one pair of files per link
     $AppLog = Join-Path $Tools 'app.log'         # history of what this program did
     $UpdateStamp = Join-Path $Tools 'last-update.txt'
+    $LastJob = Join-Path $Tools 'last-job.txt'             # the list, saved by itself
+    $PreviousJob = Join-Path $Tools 'previous-job.txt'     # the list from before the last Start fresh
     $TermsFile = Join-Path $Tools 'terms-accepted.txt'     # remembers that this Windows user agreed to the notice
     $TermsVersion = '1'                                    # raise this if the notice changes, and everyone is asked again
-    Get-ChildItem -LiteralPath $Thumbs -File | Remove-Item -Force -ErrorAction SilentlyContinue
+    Get-ChildItem -LiteralPath $Thumbs, $Logs -File | Remove-Item -Force -ErrorAction SilentlyContinue
     if ((Test-Path $AppLog) -and (Get-Item $AppLog).Length -gt 1MB) { Move-Item -Force $AppLog "$AppLog.old" }
     function Write-Log([string]$text) {
         # The log must never be the reason a download fails, so problems writing it only show in the details box
@@ -581,10 +718,12 @@ try {
     $script:run = New-Object Collections.ArrayList         # ids that count toward the Total bar
     $script:activity = New-Object Collections.Generic.List[string]
     $script:nextId = 0; $script:running = $false; $script:inTick = $false
-    $script:job = $null; $script:current = $null           # the download in progress
+    $script:jobs = New-Object Collections.ArrayList        # the downloads in progress, one entry per link
+    $script:lastJobText = ''; $script:beats = 0
+    $script:busy = $null                                   # the entry being worked on, so a problem is blamed on the right link
     $script:peek = $null; $script:peekItem = $null         # the preview in progress
     $script:setup = $null; $script:updater = $null; $script:manualUpdate = $false; $script:toolsReady = $false
-    $script:pos = 0; $script:partial = ''; $script:notify = $null; $script:closing = $false
+    $script:notify = $null; $script:closing = $false; $script:ready = $false
 
     # ---- Build the window ----
     $win = [Windows.Markup.XamlReader]::Parse($WindowXaml)
@@ -592,7 +731,7 @@ try {
     foreach ($m in [regex]::Matches($WindowXaml, 'x:Name="(\w+)"')) {
         $c = $win.FindName($m.Groups[1].Value); if ($c) { $ui[$m.Groups[1].Value] = $c }
     }
-    $win.Height = [Math]::Min(800, [Windows.SystemParameters]::WorkArea.Height - 16)
+    $win.Height = [Math]::Min(804, [Windows.SystemParameters]::WorkArea.Height - 16)
 
     function Show-Problem([string]$text) {
         Write-Log "PROBLEM: $text"
@@ -606,6 +745,7 @@ try {
     function Set-Shown($control, [bool]$yes) { if ($yes) { $control.Visibility = 'Visible' } else { $control.Visibility = 'Collapsed' } }
 
     # ---- Colors ----
+    $ThemeNames = [ordered]@{ 'System theme' = 'Auto'; 'Light theme' = 'Light'; 'Dark theme' = 'Dark' }
     function Set-Theme([string]$name) {
         $script:theme = $name; $real = $name
         if ($name -eq 'Auto') {       # follow the Windows setting
@@ -614,8 +754,6 @@ try {
         }
         $conv = New-Object Windows.Media.BrushConverter
         foreach ($k in $Themes[$real].Keys) { $win.Resources[$k] = $conv.ConvertFromString($Themes[$real][$k]) }
-        $script:themeNow = $real
-        if ($real -eq 'Dark') { $ui.Theme.Content = 'Light mode' } else { $ui.Theme.Content = 'Dark mode' }
     }
 
     # ---- Program icon, drawn here so no extra file is needed ----
@@ -650,9 +788,10 @@ try {
 
     # ---- Choices ----
     function Get-Limit { $n = 0; if (-not [int]::TryParse($ui.Limit.Text, [ref]$n)) { $n = 5 }; return [Math]::Max(0, [Math]::Min(50, $n)) }
+    function Get-AtOnce { $n = 0; if (-not [int]::TryParse($ui.AtOnce.Text, [ref]$n)) { $n = 1 }; return [Math]::Max(1, [Math]::Min($MaxAtOnce, $n)) }
     function Get-Choices {
         @{ Folder = $ui.Folder.Text.Trim(); Quality = [string]$ui.Quality.SelectedItem; AudioOnly = [bool]$ui.Audio.IsChecked; Playlist = [bool]$ui.Playlist.IsChecked
-           BarLimit = (Get-Limit); Subtitles = [bool]$ui.Subs.IsChecked; SkipDuplicates = [bool]$ui.Skip.IsChecked; Theme = $script:theme }
+           BarLimit = (Get-Limit); AtOnce = (Get-AtOnce); Subtitles = [bool]$ui.Subs.IsChecked; SkipDuplicates = [bool]$ui.Skip.IsChecked; Theme = $script:theme }
     }
 
     # ---- Opening files and folders (avoids Start-Process, which trips over [ ] in file names) ----
@@ -673,7 +812,8 @@ try {
     function Update-Header {
         $n = $script:items.Count
         if ($n) { $ui.ListTitle.Text = "Your list ($n)" } else { $ui.ListTitle.Text = 'Your list' }
-        Set-Shown $ui.Empty ($n -eq 0)
+        $ui.Counts.Text = Get-CountText @($script:items | ForEach-Object { $_.State })
+        Set-Shown $ui.Empty ($n -eq 0); Set-Shown $ui.SaveJob ($n -gt 0)
         $bad = @($script:items | Where-Object { $_.State -eq 'Failed' -or $_.State -eq 'Stopped' }).Count
         Set-Shown $ui.RetryAll ($bad -gt 0); $ui.RetryAll.Content = "Retry failed ($bad)"
         Set-Shown $ui.Clear (@($script:items | Where-Object { $_.State -eq 'Done' -or $_.State -eq 'Existing' }).Count -gt 0)
@@ -716,6 +856,65 @@ try {
         Set-State $it 'Waiting' 'Waiting'
         if ($script:running) { [void]$script:run.Add($it.Id) }
         return $true
+    }
+    # ---- Jobs: the list and its choices, saved as a text file ----
+    function Get-JobText {
+        $list = @(foreach ($i in $script:items) {
+            $t = $i.Row.Title.Text; if ($t -eq $i.Url) { $t = '' }
+            @{ Url = $i.Url; Title = $t; State = $i.State; Folder = $i.Folder; File = $i.File; IsList = $i.IsList }
+        })
+        return ConvertTo-Job (Get-Choices) $list
+    }
+    function Write-Job([string]$path, [string]$text) {
+        # Written next to the old file first, so a full disk can never destroy an earlier save.
+        # The UTF-8 mark at the start makes Notepad show accented letters correctly.
+        $part = "$path.new"; [IO.File]::WriteAllText($part, $text, (New-Object Text.UTF8Encoding($true)))
+        if ([IO.File]::ReadAllText($part) -cne $text) { throw 'The job did not save correctly.' }
+        if ([IO.File]::Exists($path)) { [IO.File]::Delete($path) }
+        [IO.File]::Move($part, $path)
+    }
+    function Open-Job([string]$path) {
+        if ((Get-Item -LiteralPath $path).Length -gt 5MB) { throw 'That file is too big to be a job file.' }
+        $job = ConvertFrom-Job ([IO.File]::ReadAllText($path)) (Get-Choices); $s = $job.Settings
+        if (-not $job.Items.Count) { throw 'There are no web links in that file.' }
+        $ui.Folder.Text = $s.Folder; $ui.Quality.SelectedItem = $s.Quality; $ui.AtOnce.Text = [string]$s.AtOnce
+        $ui.Audio.IsChecked = $s.AudioOnly; $ui.Playlist.IsChecked = $s.Playlist; $ui.Subs.IsChecked = $s.Subtitles; $ui.Skip.IsChecked = $s.SkipDuplicates
+        $ui.Quality.IsEnabled = -not $s.AudioOnly; $ui.Subs.IsEnabled = -not $s.AudioOnly
+        $new = 0
+        foreach ($i in $job.Items) {
+            if (-not (Add-Link $i.Url)) { continue }          # already in the list
+            $new++; $it = $script:items[$script:items.Count - 1]
+            $it.Folder = $i.Folder; $it.File = $i.File; $it.IsList = $i.IsList
+            if ($i.Title) { $it.Row.Title.Text = $i.Title }
+            if ($i.State -eq 'Done') { $it.NeedPreview = $false; $it.Row.Sub.Text = ([uri]$i.Url).Host; Set-State $it 'Done' 'Saved' }
+        }
+        $text = "Job loaded: $new added"; $old = $job.Items.Count - $new; if ($old) { $text += ", $old already in the list" }
+        Write-Log "$text ($path)"; Set-Status "$text. Click Download when you are ready."
+        if ($job.Notes.Count) { Show-Problem ("The job was loaded, but some lines need a look:`n`n" + ((@($job.Notes) | Select-Object -First 12) -join "`n")) }
+    }
+    # The list is also saved by itself every few seconds, so it can be continued after closing, a crash or a restart
+    function Save-LastJob {
+        $text = Get-JobText; if ($text -ceq $script:lastJobText) { return }
+        Write-Job $LastJob $text; $script:lastJobText = $text
+    }
+    # At launch: offer to continue the last list when something in it was not finished
+    function Resume-LastJob {
+        if (-not (Test-Path $LastJob)) { return }
+        $job = ConvertFrom-Job ([IO.File]::ReadAllText($LastJob)) (Get-Choices)
+        $wait = @($job.Items | Where-Object { $_.State -eq 'Waiting' }).Count; $done = $job.Items.Count - $wait
+        if (-not $wait) { return }
+        $dlg = [Windows.Markup.XamlReader]::Parse($ResumeXaml)
+        $dlg.Resources.MergedDictionaries.Add($win.Resources); $dlg.Owner = $win
+        $text = "1 link was not finished"; if ($wait -gt 1) { $text = "$wait links were not finished" }; if ($done) { $text += ", and $done already done" }
+        $dlg.FindName('Info').Text = "$text."
+        $dlg.FindName('Continue').Add_Click({ param($s, $e) [Windows.Window]::GetWindow($s).DialogResult = $true })
+        $dlg.FindName('Fresh').Add_Click({ param($s, $e) $w = [Windows.Window]::GetWindow($s); $w.Tag = 'fresh'; $w.DialogResult = $false })
+        [void]$dlg.ShowDialog()
+        if ($dlg.Tag -eq 'fresh') {
+            Copy-Item -LiteralPath $LastJob -Destination $PreviousJob -Force      # kept once more, in case of a wrong click
+            Write-Log 'Started fresh. The old list is in previous-job.txt'; return
+        }
+        Open-Job $LastJob
     }
     # Adds every link found in some text. Returns $false when there was no link in it.
     function Add-Text([string]$text) {
@@ -895,50 +1094,51 @@ try {
     }
     function Start-Next {
         $it = $script:items | Where-Object { $_.State -eq 'Waiting' } | Select-Object -First 1
-        if (-not $it) { Complete-Queue; return }
+        if (-not $it) { return }
         $c = Get-Choices      # uses whatever is selected at the moment this link starts
-        $script:prog = New-Progress; $script:pos = 0; $script:partial = ''
-        Remove-Item $OutLog, $ErrLog -Force -ErrorAction SilentlyContinue
+        $j = @{ Item = $it; Proc = $null; Prog = (New-Progress); Pos = 0; Out = (Join-Path $Logs "$($it.Id)-output.log"); Err = (Join-Path $Logs "$($it.Id)-errors.log") }
+        $script:busy = $j
+        Remove-Item $j.Out, $j.Err -Force -ErrorAction SilentlyContinue
         $it.Folder = $c.Folder; $it.NeedPreview = $false; $it.IsList = $c.Playlist
         # MP3s and videos are remembered separately, so having one does not block the other
         $archive = ''
         if ($c.SkipDuplicates) { $kind = 'video'; if ($c.AudioOnly) { $kind = 'audio' }; $archive = Join-Path $Tools "downloaded-$kind.txt" }
         Write-Log "Start: $($it.Url) quality=$($c.Quality) audio=$($c.AudioOnly) playlist=$($c.Playlist) folder=$($c.Folder)"
         $script:activity.Add("--- $($it.Url)")
-        $script:current = $it
-        $script:job = Start-Yt (Get-YtArgs $c $it.Url $archive $it.Force) $OutLog $ErrLog
+        $j.Proc = Start-Yt (Get-YtArgs $c $it.Url $archive $it.Force) $j.Out $j.Err
+        [void]$script:jobs.Add($j)
         Set-State $it 'Downloading' 'Starting...'
+        $script:busy = $null
     }
     # Reads only what yt-dlp has written since last time
-    function Read-NewLines([bool]$last) {
-        if (-not (Test-Path $OutLog)) { return }
-        $fs = [IO.File]::Open($OutLog, 'Open', 'Read', 'ReadWrite')
+    function Read-NewLines($j, [bool]$last) {
+        if (-not (Test-Path $j.Out)) { return }
+        $fs = [IO.File]::Open($j.Out, 'Open', 'Read', 'ReadWrite')
         try {
-            [void]$fs.Seek($script:pos, 'Begin')
-            $buf = New-Object byte[] ($fs.Length - $script:pos)
+            [void]$fs.Seek($j.Pos, 'Begin')
+            $buf = New-Object byte[] ($fs.Length - $j.Pos)
             $n = $fs.Read($buf, 0, $buf.Length)
         } finally { $fs.Close() }
         # Stop at the last complete line, so a letter such as an accented e is never cut in half
         if (-not $last) { while ($n -gt 0 -and $buf[$n - 1] -ne 10) { $n-- } }
-        $script:pos += $n
+        $j.Pos += $n
         if ($n) { [Text.Encoding]::UTF8.GetString($buf, 0, $n) -split "`r?`n" }
     }
-    function Show-Progress([bool]$last) {
-        $it = $script:current; $p = $script:prog; $r = $it.Row
-        foreach ($line in @(Read-NewLines $last)) {
+    function Show-Progress($j, [bool]$last) {
+        $it = $j.Item; $p = $j.Prog; $r = $it.Row
+        foreach ($line in @(Read-NewLines $j $last)) {
             if (-not $line) { continue }
             Update-Progress $p $line
             if ($line -notmatch '^@') { $script:activity.Add($line) }
         }
         $it.Percent = Get-TotalPercent $p; $it.File = $p.LastFile; $r.Bar.Value = $it.Percent
-        $ui.FileBar.Value = [int]$p.File; $ui.FilePct.Text = "$([int]$p.File)%"
-        $speed = @(); if ($p.Speed) { $speed += $p.Speed }; if ($p.Eta) { $speed += "$($p.Eta) left" }
-        $ui.Speed.Text = $speed -join '   '
         if ($p.Index -and $p.Videos[$p.Index]) {
             $v = $p.Videos[$p.Index]; $text = "Downloading, $($it.Percent)%"
             if ($p.Count -gt 1) { $text = "Video $($p.Index) of $($p.Count): $($v.Title)" }
             elseif ($v.Percent -ge 99) { $text = 'Finishing up: joining and tagging the file' }
-            $r.State.Text = $text; Set-Status "Downloading: $($v.Title)"
+            # With several downloads running, each line shows its own speed and time left
+            if ($script:jobs.Count -gt 1 -and $v.Percent -lt 99) { foreach ($x in $p.Speed, $(if ($p.Eta) { "$($p.Eta) left" })) { if ($x) { $text += "   $x" } } }
+            $r.State.Text = $text
             if ($p.Count -le 1 -and $r.Title.Text -eq $it.Url) { $r.Title.Text = $v.Title }
         }
         # Playlists: one bar per video, only for 2..limit videos
@@ -961,6 +1161,26 @@ try {
             }
         }
     }
+    # The box at the bottom: one download shows its details, several show their average and combined speed
+    function Show-Summary {
+        $n = $script:jobs.Count; if (-not $n) { return }
+        $file = 0; $bytes = 0.0
+        foreach ($j in $script:jobs) { $file += $j.Prog.File; $bytes += Get-SpeedBytes $j.Prog.Speed }
+        $file = [int][Math]::Floor($file / $n)
+        $ui.FileBar.Value = $file; $ui.FilePct.Text = "$file%"
+        if ($n -eq 1) {
+            $p = $script:jobs[0].Prog; $ui.FileLabel.Text = 'Current file'
+            $speed = @(); if ($p.Speed) { $speed += $p.Speed }; if ($p.Eta) { $speed += "$($p.Eta) left" }
+            $ui.Speed.Text = $speed -join '   '
+            if ($p.Index -and $p.Videos[$p.Index]) { Set-Status "Downloading: $($p.Videos[$p.Index].Title)" }
+        } else {
+            $ui.FileLabel.Text = 'Current files'; $ui.Speed.Text = ''
+            if ($bytes -gt 0) { $ui.Speed.Text = "$(Format-Speed $bytes) in total" }
+            $wait = @($script:items | Where-Object { $_.State -eq 'Waiting' }).Count
+            $text = "Downloading $n at the same time"; if ($wait) { $text += ", $wait waiting" }
+            Set-Status $text
+        }
+    }
     function Show-Total {
         if (-not $script:run.Count) { return }
         $sum = 0
@@ -972,19 +1192,19 @@ try {
         $ui.TotalBar.Value = $t; $ui.TotalPct.Text = "$t%"
         $win.TaskbarItemInfo.ProgressState = 'Normal'; $win.TaskbarItemInfo.ProgressValue = $t / 100
     }
-    function Complete-Item {
-        $it = $script:current; $code = $script:job.ExitCode
-        $err = Read-Text $ErrLog
+    function Complete-Item($j) {
+        $it = $j.Item; $code = $j.Proc.ExitCode
+        $err = Read-Text $j.Err
         foreach ($l in ($err -split "`r?`n")) { if ($l) { $script:activity.Add($l) } }
-        $script:job = $null; $script:current = $null; $ui.Speed.Text = ''
-        $o = Get-Outcome $script:prog $code $err
-        $it.IsList = $script:prog.Count -gt 1      # a single video keeps its Play button even with Whole playlist ticked
+        $script:jobs.Remove($j); $ui.Speed.Text = ''
+        $o = Get-Outcome $j.Prog $code $err
+        $it.IsList = $j.Prog.Count -gt 1      # a single video keeps its Play button even with Whole playlist ticked
         Set-State $it $o.State $o.Message
         Write-Log "$($o.State): $($it.Url) code=$code $($o.Message)"
         if ($err -match '(?m)^ERROR') { Write-Log "yt-dlp said: $($err.Trim())" }
     }
     function Complete-Queue {
-        $script:running = $false; $ui.Go.IsEnabled = $true; $ui.Stop.IsEnabled = $false; $ui.Speed.Text = ''
+        $script:running = $false; $ui.Go.IsEnabled = $true; $ui.Stop.IsEnabled = $false; $ui.Speed.Text = ''; $ui.FileLabel.Text = 'Current file'
         $all = @($script:run | ForEach-Object { Get-Item2 $_ } | Where-Object { $_ })
         $ok = @($all | Where-Object { $_.State -eq 'Done' }).Count; $old = @($all | Where-Object { $_.State -eq 'Existing' }).Count
         $bad = @($all | Where-Object { $_.State -eq 'Failed' }).Count
@@ -1001,8 +1221,9 @@ try {
         $ui.TotalBar.Value = 100; $ui.TotalPct.Text = '100%'
     }
     function Stop-Queue([string]$why) {
-        $script:running = $false; Stop-Yt $script:job; $script:job = $null
-        if ($script:current) { Set-State $script:current 'Stopped' 'Stopped. It will continue where it left off.'; $script:current = $null }
+        $script:running = $false
+        foreach ($j in @($script:jobs)) { Stop-Yt $j.Proc; Set-State $j.Item 'Stopped' 'Stopped. It will continue where it left off.' }
+        $script:jobs.Clear(); $ui.FileLabel.Text = 'Current file'
         $ui.Go.IsEnabled = $true; $ui.Stop.IsEnabled = $false; $ui.Speed.Text = ''; $win.TaskbarItemInfo.ProgressState = 'None'
         Write-Log "Stopped. $why"
     }
@@ -1029,13 +1250,19 @@ try {
         if (-not $script:peek) { Start-Preview }
 
         if ($script:running) {
-            if ($script:job) {
-                $done = $script:job.HasExited      # check first, so the last lines are not missed
-                Show-Progress $done
-                if ($done) { Complete-Item }
-            } else { Start-Next }
-            if ($script:running) { Show-Total }
+            foreach ($j in @($script:jobs)) {
+                $script:busy = $j
+                $done = $j.Proc.HasExited          # check first, so the last lines are not missed
+                Show-Progress $j $done
+                if ($done) { Complete-Item $j }
+            }
+            $script:busy = $null
+            # Start one more per heartbeat until enough are running, so sites are not hit all at once
+            if ($script:jobs.Count -lt (Get-AtOnce)) { Start-Next }
+            if ($script:jobs.Count) { Show-Summary; Show-Total } else { Complete-Queue }
         }
+        # Every few seconds, remember the list
+        $script:beats++; if ($script:beats % 7 -eq 0) { Save-LastJob }
         # The details box
         while ($script:activity.Count -gt 200) { $script:activity.RemoveAt(0) }
         if ($ui.DetailsPanel.Visibility -eq 'Visible') {
@@ -1050,7 +1277,9 @@ try {
         try { Step-Program }
         catch {
             $why = "$_"; Write-Log "ERROR: $why $($_.ScriptStackTrace)"
-            if ($script:current) { Set-State $script:current 'Failed' $why; $script:current = $null }
+            if ($script:busy) {      # blame the link that had the problem; the others are only stopped
+                Stop-Yt $script:busy.Proc; $script:jobs.Remove($script:busy); Set-State $script:busy.Item 'Failed' $why; $script:busy = $null
+            }
             if ($script:running) { Stop-Queue $why }
             Set-Status "Stopped because of a problem: $why" 'Bad'; Show-Problem "Stopped because of a problem: $why"
         }
@@ -1081,12 +1310,17 @@ try {
     $ui.Playlist.Add_Click({ foreach ($i in $script:items) { if ($i.State -eq 'Waiting') { $i.NeedPreview = $true } } })     # one video or all: look it up again
     $ui.Less.Add_Click({ $ui.Limit.Text = [string][Math]::Max(0, (Get-Limit) - 1) })
     $ui.More.Add_Click({ $ui.Limit.Text = [string][Math]::Min(50, (Get-Limit) + 1) })
+    $ui.Fewer.Add_Click({ $ui.AtOnce.Text = [string][Math]::Max(1, (Get-AtOnce) - 1) })
+    $ui.Extra.Add_Click({ $ui.AtOnce.Text = [string][Math]::Min($MaxAtOnce, (Get-AtOnce) + 1) })
+    $ui.AtOnce.Add_LostFocus({ $ui.AtOnce.Text = [string](Get-AtOnce) })
     $ui.Limit.Add_LostFocus({ $ui.Limit.Text = [string](Get-Limit) })
     $ui.Save.Add_Click({ Invoke-Safe { Save-Settings $env:SELF (Get-Choices); Write-Log 'Defaults saved'; Set-Status 'Defaults saved.' 'Good' } })
-    $ui.Theme.Add_Click({ Invoke-Safe { if ($script:themeNow -eq 'Dark') { Set-Theme 'Light' } else { Set-Theme 'Dark' } } })
+    $ui.Theme.Add_SelectionChanged({ Invoke-Safe { if ($ui.Theme.SelectedItem) { Set-Theme $ThemeNames[[string]$ui.Theme.SelectedItem] } } })
+    # If Windows switches between light and dark, System follows as soon as this window is used again
+    $win.Add_Activated({ if ($script:theme -eq 'Auto') { Set-Theme 'Auto' } })
     $ui.Update.Add_Click({ Invoke-Safe {
         if ($script:setup -or -not $script:toolsReady) { Show-Problem 'Setup has not finished yet.' }
-        elseif ($script:job -or $script:peek -or $script:running) { Show-Problem 'Wait until downloads and previews are finished, then update.' }
+        elseif ($script:peek -or $script:running) { Show-Problem 'Wait until downloads and previews are finished, then update.' }
         else { Start-Update $true } } })
     $ui.RetryAll.Add_Click({ Invoke-Safe {
         foreach ($i in @($script:items | Where-Object { $_.State -eq 'Failed' -or $_.State -eq 'Stopped' })) { Reset-Item $i $i.Force }
@@ -1094,6 +1328,19 @@ try {
     $ui.Clear.Add_Click({ Invoke-Safe {
         foreach ($i in @($script:items | Where-Object { $_.State -eq 'Done' -or $_.State -eq 'Existing' })) { $ui.List.Children.Remove($i.Row.Root); $script:items.Remove($i) }
         Update-Header } })
+    # ---- Save and load a job ----
+    $JobFilter = 'Text files (*.txt)|*.txt|All files (*.*)|*.*'
+    $ui.SaveJob.Add_Click({ Invoke-Safe {
+        $d = New-Object Microsoft.Win32.SaveFileDialog
+        $d.Title = 'Save job'; $d.Filter = $JobFilter; $d.DefaultExt = '.txt'; $d.FileName = "Video job $(Get-Date -Format 'yyyy-MM-dd')"
+        if ($d.ShowDialog($win) -ne $true) { return }
+        Write-Job $d.FileName (Get-JobText)
+        Write-Log "Job saved: $($d.FileName)"; Set-Status "Job saved: $([IO.Path]::GetFileName($d.FileName))" 'Good' } })
+    $ui.LoadJob.Add_Click({ Invoke-Safe {
+        if ($script:running) { Show-Problem 'Wait until the downloads are finished, or click Stop, before loading a job.'; return }
+        $d = New-Object Microsoft.Win32.OpenFileDialog; $d.Title = 'Load job'; $d.Filter = $JobFilter
+        if ($d.ShowDialog($win) -ne $true) { return }
+        Open-Job $d.FileName } })
     $ui.ShowDetails.Add_Click({
         $open = $ui.DetailsPanel.Visibility -ne 'Visible'; Set-Shown $ui.DetailsPanel $open
         if ($open) { $ui.ShowDetails.Content = 'Hide details'; $ui.Details.Text = $script:activity -join "`r`n"; $win.UpdateLayout(); $ui.Details.ScrollToEnd() } else { $ui.ShowDetails.Content = 'Show details' }
@@ -1112,6 +1359,8 @@ try {
     $win.Add_PreviewDrop({ param($s, $e) $e.Handled = $true; Invoke-Safe {
         $t = ''
         if ($e.Data.GetDataPresent('FileDrop')) {
+            $drop = @($e.Data.GetData('FileDrop'))
+            if ($drop.Count -eq 1 -and $drop[0] -match '\.txt$' -and -not $script:running) { Open-Job $drop[0]; return }      # a job file
             foreach ($file in $e.Data.GetData('FileDrop')) { if ($file -match '\.(url|txt)$') { $t += "`n" + [IO.File]::ReadAllText($file) } }
         } else { $t = [string]$e.Data.GetData('UnicodeText') }
         if (-not (Add-Text $t)) { Show-Problem 'There was no web link in what you dropped.' } } })
@@ -1131,14 +1380,18 @@ try {
     # ---- Start and finish ----
     $s = Get-Settings $Defaults
     foreach ($q in $QualityChoices) { [void]$ui.Quality.Items.Add($q) }
-    $ui.Quality.SelectedItem = $s.Quality; $ui.Folder.Text = $s.Folder; $ui.Limit.Text = [string]$s.BarLimit
+    $ui.Quality.SelectedItem = $s.Quality; $ui.Folder.Text = $s.Folder; $ui.Limit.Text = [string]$s.BarLimit; $ui.AtOnce.Text = [string]$s.AtOnce
     $ui.Audio.IsChecked = $s.AudioOnly; $ui.Playlist.IsChecked = $s.Playlist; $ui.Subs.IsChecked = $s.Subtitles; $ui.Skip.IsChecked = $s.SkipDuplicates
     $ui.Quality.IsEnabled = -not $s.AudioOnly; $ui.Subs.IsEnabled = -not $s.AudioOnly
-    Set-Theme $s.Theme; Update-Header
+    foreach ($n in $ThemeNames.Keys) { [void]$ui.Theme.Items.Add($n); if ($ThemeNames[$n] -eq $s.Theme) { $ui.Theme.SelectedItem = $n } }     # also applies the colors
+    foreach ($c in $ui.AtOnceLabel, $ui.AtOnceBox, $ui.AtOnceHint) { Set-Shown $c ($MaxAtOnce -gt 1) }
+    Update-Header
 
     $win.Add_ContentRendered({ Invoke-Safe {
         Write-Log "Opened, version $AppVersion"
         if (-not (Confirm-Terms)) { $win.Close(); return }
+        Resume-LastJob
+        $script:ready = $true
         $script:toolsReady = Test-Tools
         if (-not $script:toolsReady) { Start-Setup }
         else {
@@ -1150,7 +1403,10 @@ try {
     $win.Add_Closing({ param($s, $e)
         if ($script:running -and [Windows.MessageBox]::Show($win, 'A download is still running. Stop it and close?', 'Video Downloader', 'YesNo', 'Question') -ne 'Yes') { $e.Cancel = $true; return }
         $script:closing = $true; $timer.Stop()
-        Stop-Yt $script:job; Stop-Yt $script:peek
+        # Only once the launch questions are answered, so closing early cannot wipe the last list
+        if ($script:ready) { try { Save-LastJob } catch { Write-Log "The list could not be saved: $_" } }
+        foreach ($j in @($script:jobs)) { Stop-Yt $j.Proc }
+        Stop-Yt $script:peek
         if ($script:setup) { $script:setup.Sync.Cancel = $true }
         if ($script:notify) { $script:notify.Dispose() }
         Write-Log 'Closed'
