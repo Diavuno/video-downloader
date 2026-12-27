@@ -1,6 +1,6 @@
 # Video Downloader
 
-**A general-purpose video downloading tool for Windows.** Paste a link from any of hundreds of websites, and it saves the video, or just the sound, to your computer.
+**A free, general-purpose video downloading tool for Windows 10 and 11.** Paste a link from any of hundreds of websites, and it saves the video as MP4, or just the sound as MP3, to your computer. It is a portable video downloader with a simple window (GUI) for yt-dlp, so there are no commands to type.
 
 ## How to download
 
