@@ -60,3 +60,7 @@ This project is not affiliated with or endorsed by YouTube, yt-dlp, FFmpeg, Deno
 ## Credits
 
 The real work is done by [yt-dlp](https://github.com/yt-dlp/yt-dlp), [FFmpeg](https://ffmpeg.org) and [Deno](https://deno.com). They are downloaded from their own project pages on GitHub when the program first runs, are not included here, and have their own licenses.
+
+## License
+
+This program is released under the [MIT License](LICENSE). That covers this program only, not the helper programs it downloads or any video you download with it.
