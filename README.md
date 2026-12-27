@@ -12,7 +12,7 @@ A simple Windows window around [yt-dlp](https://github.com/yt-dlp/yt-dlp). Paste
 
 1. Download `Video Downloader.bat` and put it anywhere, such as your Desktop.
 2. Double-click it.
-3. The first time, it downloads three helper programs (yt-dlp, ffmpeg and Deno). This can take a few minutes.
+3. The first time, it downloads three portable helper programs (yt-dlp, ffmpeg and Deno). This can take a few minutes. See [The helper programs](#the-helper-programs).
 4. Copy a video link, click **Paste**, then click **Download**.
 
 **You need:** 64-bit Windows 10 or 11, and an internet connection. It uses the Windows PowerShell 5.1 that comes with Windows.
@@ -30,6 +30,28 @@ A simple Windows window around [yt-dlp](https://github.com/yt-dlp/yt-dlp). Paste
 - **Tags:** adds the title, date, source link and cover art to each file
 - **Dark and light mode**
 
+## The helper programs
+
+On first launch, the program downloads three helpers from their GitHub pages:
+
+| Helper | What it is for | Files |
+|---|---|---|
+| yt-dlp | Finds and downloads the video | `yt-dlp.exe` |
+| ffmpeg | Joins video and sound, makes MP3s, adds tags | `ffmpeg.exe`, `ffprobe.exe` |
+| Deno | Runs the JavaScript that some sites, such as YouTube, require | `deno.exe` |
+
+**Where they are saved:** `%LOCALAPPDATA%\DiavunoDL`, which is normally `C:\Users\<your name>\AppData\Local\DiavunoDL`. To open it, paste `%LOCALAPPDATA%\DiavunoDL` into the File Explorer address bar.
+
+**They are portable, not installed:**
+
+- No administrator rights are needed
+- They do not appear in Windows' list of installed apps, and nothing is added to the Start menu
+- The Windows PATH setting is not changed; only this program is told where they are
+- Each Windows user on a computer gets their own copy
+- They take up about 450 MB
+
+They are downloaded once and then reused. If one goes missing, it is downloaded again the next time the program opens. yt-dlp is checked for updates once a day; ffmpeg and Deno stay at the version first downloaded.
+
 ## If something goes wrong
 
 | What you see | What to try |
@@ -43,8 +65,8 @@ A simple Windows window around [yt-dlp](https://github.com/yt-dlp/yt-dlp). Paste
 ## Good to know
 
 - **Save as defaults** writes your choices onto the `$Defaults` line inside the `.bat` file. That includes your save folder's path, so reset the line to `$Defaults = '' #DEFAULTS` before sharing or committing the file.
-- Helper programs and logs are kept in `%LOCALAPPDATA%\DiavunoDL`. The history is in `app.log`.
-- To uninstall, delete the `.bat` file and that folder. Your downloaded videos are not touched.
+- Logs are kept in the same folder as the helper programs. The history is in `app.log`.
+- To remove everything, close the program, then delete the `.bat` file and the `%LOCALAPPDATA%\DiavunoDL` folder. Your downloaded videos are not touched. yt-dlp may also leave a small cache in `.cache\yt-dlp` in your user folder, which is safe to delete.
 - Exit codes: `0` closed normally, `10` failed and showed a message, anything else means it could not start.
 
 ## Copyright and disclaimer
