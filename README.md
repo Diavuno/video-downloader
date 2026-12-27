@@ -1,5 +1,7 @@
 # Video Downloader
 
+**A general-purpose video downloading tool for Windows.** Paste a link from any of hundreds of websites, and it saves the video, or just the sound, to your computer.
+
 ## How to download
 
 1. **[Click here to download the ZIP file](https://github.com/Diavuno/video-downloader/archive/refs/heads/main.zip)**
@@ -12,7 +14,7 @@ You do not need a GitHub account. Windows may warn you because the file came fro
 
 *Generated using Diavuno IT AI services.*
 
-A simple Windows window around [yt-dlp](https://github.com/yt-dlp/yt-dlp). Paste a link, click Download. It is one file, with nothing to install.
+Video Downloader is a simple video downloading tool, built on [yt-dlp](https://github.com/yt-dlp/yt-dlp). Paste a link, click Download. It is one file, with nothing to install.
 
 **Works with many sources, not just one site.** It can download from hundreds of websites, including video, audio, news, education and social media sites, as well as direct links to video files. See [Which sites work](#which-sites-work).
 
